@@ -1,0 +1,378 @@
+ *********************************FILE STRUCTURE******************************
+ 
+ k8s-troubleshooting-agent
+    +-- app
+    ¦   +-- agent.py
+    ¦   +-- k8s_agent.py
+    ¦   +-- namespace_health.py
+    ¦   +-- test.py
+    +-- README.md
+    +-- requirements.txt
+    +-- runbooks
+    ¦   +-- crashloopbackoff.md
+    ¦   +-- imagepullbackoff.md
+    ¦   +-- node-notready.md
+    ¦   +-- pending-pod.md
+    ¦   +-- service-not-accessiable.md
+    +-- scripts
+        +-- collect_k8s_info.sh
+
+Check if kubectl logs is stuck
+Run manually:
+
+kubectl logs frontend-pod -n production --tail=50
+If your pod name/namespace is wrong, it may wait or error.
+Better first check real pod name:
+
+kubectl get pods -A
+Then use actual namespace and pod name.
+
+
+COMMANDS TO CREATE PROJECT:
+
+Step 1: Create project
+
+mkdir k8s-troubleshooting-agent
+cd k8s-troubleshooting-agent
+
+mkdir runbooks scripts app
+touch app/agent.py requirements.txt README.md
+
+
+****************************WHAT IS API key FOR AI***************************************
+
+The OPENAI_API_KEY is the authentication key for accessing OpenAI models through the API.
+Example:
+
+export OPENAI_API_KEY="sk-xxxxxxxxxxxxxxxx"
+The Python code:
+
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+reads that key from your environment and uses it to call OpenAI models.
+
+How to get one
+	1. Go to OpenAI Platform 
+	2. Sign in. 
+	3. Open the API keys page:
+API Keys Page 
+	4. Create a new secret key. 
+	5. Copy it and set it in your environment. 
+Linux/macOS:
+
+export OPENAI_API_KEY="sk-xxxxxxxxxxxxxxxx"
+Windows CMD:
+
+set OPENAI_API_KEY=sk-xxxxxxxxxxxxxxxx
+Windows PowerShell:
+
+$env:OPENAI_API_KEY="sk-xxxxxxxxxxxxxxxx"
+
+Important distinction
+ChatGPT Plus does NOT automatically include API credits.
+You currently have ChatGPT Plus, which gives you access to ChatGPT, but if you build your own Python agent like the Kubernetes Troubleshooting Agent, API usage is billed separately through the OpenAI Platform account.
+For learning DevOps agents without spending money
+You can also use:
+	• Ollama (runs models locally) 
+	• Open WebUI 
+	• LM Studio 
+A very practical setup for your Ubuntu DevOps lab would be:
+
+Ubuntu Server
+    |
+Ollama (local LLM)
+    |
+Kubernetes Agent
+    |
+kubectl (read-only)
+This avoids API costs and lets you experiment safely with Kubernetes, Jenkins, GitLab, and runbook agents on your own environment. For someone learning DevOps + AI automation, I would start with Ollama locally and move to OpenAI APIs later when you need higher-quality reasoning.
+
+
+***************************************API MODEL***********************************
+
+For your DevOps learning lab, Ollama is actually the better starting point because:
+	• No API key required 
+	• No per-token cost 
+	• Runs completely on your Ubuntu machine 
+	• Safe for learning Kubernetes/Jenkins agents 
+	• Works even if your company doesn't allow external AI APIs 
+
+Step 1: Install Ollama
+On Ubuntu:
+
+curl -fsSL https://ollama.com/install.sh | sh
+Verify:
+
+ollama --version
+Start service:
+
+systemctl status ollama
+or
+
+ollama serve
+
+Step 2: Download a Model
+For your machine, start with:
+
+ollama pull llama3.2
+or
+
+ollama pull qwen3:8b
+I recommend:
+
+qwen3:8b
+because it's strong for DevOps, Linux, Kubernetes, and troubleshooting.
+Check models:
+
+ollama list
+
+Step 3: Test the Model
+
+ollama run qwen3:8b
+Ask:
+
+What is CrashLoopBackOff in Kubernetes?
+You'll get an answer directly from your local machine.
+
+
+******************************INSTALL PYTHON LIBRARY FOR AI*************************
+
+Step 4: Install Python Library
+
+Pip3 install ollama
+
+Verify Ollama is running:
+
+ollama list
+
+Expected:
+
+NAME
+qwen3:8b
+If not present:
+
+ollama pull qwen3:8b
+
+qwen3:8b is stuck in stopping state. Kill the Ollama model server process.
+Run:
+
+ps aux | grep llama-server
+You’ll see a line like:
+
+ollama  235035  ... /usr/local/lib/ollama/llama-server ...
+Kill that PID:
+
+sudo kill -9 235035
+Use your actual PID, not necessarily 235035.
+
+Verify Ollama is running:
+
+ollama list
+
+
+Expected:
+
+NAME
+llama3.2:3b
+If not present:
+
+ollama pull llama3.2:3b
+
+Then restart Ollama:
+
+sudo systemctl restart ollama
+
+Check:
+
+ollama ps
+It should be empty.
+Now run only:
+
+ollama run llama3.2:3b "hello"
+
+Create:
+Vi app/test.py and add content
+
+
+*****************************TROUBLESHOOTING OLLAMA AI*******************************
+
+This usually happens for one of two reasons: Ollama model is still loading/running slowly, or the Python script is stuck waiting on kubectl logs. Let’s isolate which one first.
+Thought for a few seconds
+Run these checks one by one.
+1. Check Ollama directly
+
+ollama list
+Then:
+
+ollama run qwen3:8b "Say hello"
+If this also hangs, issue is Ollama/model.
+Try smaller model:
+
+ollama pull llama3.2:3b
+ollama run llama3.2:3b "Say hello"
+Then update Python:
+
+model='llama3.2:3b'
+
+2. Check Ollama service
+
+systemctl status ollama
+If not running:
+
+sudo systemctl start ollama
+Also test API:
+
+curl http://localhost:11434/api/tags
+You should see model list.
+
+
+Watch Ollama Process Specifically
+Find the process:
+
+ps aux | grep ollama
+Then:
+
+top -p <PID>
+Example:
+
+top -p 12345
+
+5. Check Ollama Logs
+If running as service:
+
+journalctl -u ollama -f
+While your script is running, you may see:
+
+loading model qwen3:8b
+or
+
+model loaded
+or memory-related messages.
+
+6. Check Machine Specs
+Run:
+
+lscpu
+and
+
+free -h
+Send me the outputs.
+For your Dell OptiPlex 5080, the most important thing is RAM size:
+	• 8 GB RAM ? use llama3.2:3b 
+	• 16 GB RAM ? qwen3:8b is usually okay but can be slow 
+	• 32 GB+ RAM ? qwen3:8b should run comfortably
+7. Quickest Test
+While the Python script is hanging, open another terminal and run:
+
+curl http://localhost:11434/api/tags
+If it responds immediately, Ollama is alive.
+Then try:
+
+ollama ps
+Example output:
+
+NAME         SIZE    PROCESSOR
+qwen3:8b     5.2 GB  100% CPU
+This is the best command to see whether the model is currently loaded and consuming resources.
+Please send me:
+
+free -h
+ollama ps
+lscpu | grep "Model name"
+du -sh /usr/share/ollama/.ollama/models
+df -h
+
+and I can tell you immediately whether qwen3:8b is too heavy for your machine
+
+
+**************************DEBUG OLLAMA MODELS**************************************
+
+1. See all installed models
+
+ollama list
+Example:
+
+NAME
+qwen3:8b
+llama3.2:3b
+deepseek-r1:8b
+mistral:7b
+
+2. Remove unwanted models
+Remove Qwen:
+
+ollama rm qwen3:8b
+Remove DeepSeek:
+
+ollama rm deepseek-r1:8b
+Remove Mistral:
+
+ollama rm mistral:7b
+
+3. Verify only Llama remains
+
+ollama list
+Expected:
+
+NAME
+llama3.2:3b
+
+4. If a model refuses to delete
+Sometimes it's still loaded.
+Check:
+
+ollama ps
+Stop it:
+
+ollama stop qwen3:8b
+If still stuck:
+
+ps aux | grep llama-server
+Kill the process:
+
+sudo kill -9 <PID>
+Restart Ollama:
+
+sudo systemctl restart ollama
+Then remove:
+
+ollama rm qwen3:8b
+
+5. Check disk space used by models
+
+du -sh ~/.ollama
+or
+
+du -sh /usr/share/ollama/.ollama/models
+After removing models, you'll recover several GB of space.
+Recommendation for your DevOps agent
+Keep:
+
+llama3.2:3b
+Add later if needed:
+
+qwen3:8b
+For Kubernetes log analysis, Jenkins troubleshooting, and runbook-based agents, llama3.2:3b is usually fast enough and much lighter than the larger models.
+
+
+******************************ENHANCE TO CI/CD(cont/-)*************************
+
+k8s-troubleshooting-agent
++-- app
+¦   +-- agent.py
+¦   +-- jenkins_agent.py
+¦   +-- k8s_agent.py
+¦   +-- namespace_health.py
+¦   +-- test.py
++-- logs
+¦   +-- sample-jenkins.log
++-- README.md
++-- requirements.txt
++-- runbooks
+¦   +-- crashloopbackoff.md
+¦   +-- imagepullbackoff.md
+¦   +-- jenkins-build-failure.md
+¦   +-- node-notready.md
+¦   +-- pending-pod.md
+¦   +-- service-not-accessiable.md
++-- scripts
+    +-- collect_k8s_info.sh
